@@ -38,7 +38,7 @@ html,body{height:100%;width:100%;margin:0;background:var(--night);overflow:hidde
 #stage{position:relative;width:1200px;height:900px;flex:none;transform-origin:center;overflow:hidden;background:#16224a}
 #stage img{pointer-events:none;-webkit-user-drag:none}
 #bg{position:absolute;inset:0;width:100%;height:100%}
-#glow{position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen;
+#glow{position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen;transform-origin:50% 63%;
   background:radial-gradient(ellipse 46% 40% at 50% 63%, rgba(255,150,50,.75), rgba(255,110,30,.28) 45%, rgba(255,110,30,0) 75%)}
 #ground{position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:soft-light;
   background:radial-gradient(ellipse 60% 26% at 50% 70%, rgba(255,190,90,.95), rgba(255,150,60,0) 70%)}
@@ -47,6 +47,10 @@ html,body{height:100%;width:100%;margin:0;background:var(--night);overflow:hidde
 .item .in{position:relative;width:100%;height:100%;filter:drop-shadow(0 8px 7px rgba(0,0,0,.4))}
 .item img{position:absolute;left:0;top:0;width:100%;height:100%}
 .item img.alt{opacity:0}
+.item .char{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(circle at 90% 10%,rgba(18,10,6,.95) 0,rgba(18,10,6,.8) 16%,rgba(18,10,6,0) 34%);
+  -webkit-mask:url(img/stick.png) center/100% 100% no-repeat;mask:url(img/stick.png) center/100% 100% no-repeat}
+.animal{position:absolute;left:0;top:0;will-change:transform;touch-action:none;cursor:pointer;transform-origin:50% 92%}
+.animal img{display:block;width:100%;filter:drop-shadow(0 10px 8px rgba(0,0,0,.45))}
 .item::after{content:"";position:absolute;inset:-22px;border-radius:50%}
 .item.hint .in{animation:wiggle 1.1s ease-in-out infinite}
 @keyframes wiggle{0%,100%{transform:rotate(0) scale(1)}25%{transform:rotate(-9deg) scale(1.1)}75%{transform:rotate(9deg) scale(1.1)}}
@@ -67,6 +71,7 @@ html,body{height:100%;width:100%;margin:0;background:var(--night);overflow:hidde
     <img id="bg" src="img/bg.jpg" alt="קרחת יער בלילה עם מעגל אבנים וגזעי עץ למדורה">
     <div id="ground"></div>
     <img id="tray" src="img/tray.png" alt="">
+    <div id="animals"></div>
     <div id="items"></div>
     <div id="glow"></div>
     <canvas id="fx" width="600" height="450"></canvas>
@@ -106,7 +111,7 @@ fit();
 // iPad: no page scroll, no pinch or double-tap zoom, and sound unlocks on the first touch
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 document.addEventListener('dblclick', e => e.preventDefault());
-for (const ev of ['touchend', 'click']) document.addEventListener(ev, () => audio(), { passive: true });
+for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) document.addEventListener(ev, () => unlock(), { passive: true, capture: true });
 function toBoard(e) {
   const r = stage.getBoundingClientRect();
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
@@ -115,11 +120,13 @@ function toBoard(e) {
 /* ---------- items ---------- */
 // hx/hy: the active point of each sprite (match head, stick tip, marshmallow), as a fraction of its box
 const defs = [
-  { id: 'match',  w: 130, h: 134, hx: .90, hy: .10, home: 190,  label: 'גפרור' },
-  { id: 'stick',  w: 150, h: 151, hx: .93, hy: .07, home: 395,  label: 'מקל' },
-  { id: 'potato', w: 105, h: 132, hx: .50, hy: .50, home: 600,  label: 'תפוח אדמה', alt: 'baked',   altBox: [-18, 8, 140, 116] },
-  { id: 'marsh',  w: 150, h: 155, hx: .72, hy: .26, home: 805,  label: 'מרשמלו',    alt: 'toasted', altBox: [7, -6, 140, 154] },
-  { id: 'bucket', w: 110, h: 148, hx: .50, hy: .45, home: 1010, label: 'דלי מים' }
+  { id: 'match',   w: 130, h: 134, hx: .90, hy: .10, home: 129,  label: 'גפרור' },
+  { id: 'stick',   w: 150, h: 151, hx: .93, hy: .07, home: 286,  label: 'מקל' },
+  { id: 'log',     w: 130, h: 91,  hx: .50, hy: .50, home: 443,  label: 'בול עץ' },
+  { id: 'potato',  w: 105, h: 132, hx: .50, hy: .50, home: 600,  label: 'תפוח אדמה', alt: 'baked',   altBox: [-18, 8, 140, 116] },
+  { id: 'sausage', w: 140, h: 152, hx: .75, hy: .33, home: 757,  label: 'נקניקייה על מקל', alt: 'grilled', altBox: [0, 0, 141, 152] },
+  { id: 'marsh',   w: 150, h: 155, hx: .72, hy: .26, home: 914,  label: 'מרשמלו',    alt: 'toasted', altBox: [7, -6, 140, 154] },
+  { id: 'bucket',  w: 110, h: 148, hx: .50, hy: .45, home: 1071, label: 'דלי מים' }
 ];
 const items = {};
 const itemsEl = document.getElementById('items');
@@ -139,12 +146,53 @@ for (const d of defs) {
   el.appendChild(inner); itemsEl.appendChild(el);
   const hy = 818 - d.h / 2;
   const it = items[d.id] = { d, el, img, alt, hx0: d.home, hy0: hy, x: d.home, y: hy, s: 1, rot: 0,
-    tx: d.home, ty: hy, ts: 1, trot: 0, drag: false, mode: 'home', t: 0, v: 0, burning: false, cool: 0 };
+    tx: d.home, ty: hy, ts: 1, trot: 0, drag: false, mode: 'home', t: 0, v: 0, cool: 0,
+    lvl: 0, wave: 0, smokeT: 0, charV: 0, px: 0, py: 0 };
+  if (d.id === 'stick') { it.char = document.createElement('div'); it.char.className = 'char'; inner.appendChild(it.char); }
   el.addEventListener('pointerdown', e => grab(e, it));
 }
 const hot = it => ({ x: it.x + (it.d.hx - .5) * it.d.w * it.s, y: it.y + (it.d.hy - .5) * it.d.h * it.s });
-const inFlames = p => ((p.x - FX) / 100) ** 2 + ((p.y - (FY - 85)) / 115) ** 2 < 1;
+// the flame zone grows with the fire when logs are added
+const inFlames = p => { const g = 1 + .3 * fire.big; return ((p.x - FX) / (100 * (1 + .15 * fire.big))) ** 2 + ((p.y - (FY - 85 * g)) / (115 * g)) ** 2 < 1; };
 const overPit = (p, rx, ry) => ((p.x - FX) / rx) ** 2 + ((p.y - (FY - 40)) / ry) ** 2 < 1;
+
+/* ---------- animals: tap one to hear it, bring it cooked food to feed it ---------- */
+// side: which way its mouth points (toward the fire)
+const animals = [
+  { id: 'cow',     x: 135,  y: 405, w: 160, h: 174, side: 1,  label: 'פרה' },
+  { id: 'rooster', x: 135,  y: 615, w: 150, h: 173, side: 1,  label: 'תרנגול' },
+  { id: 'parrot',  x: 1065, y: 395, w: 125, h: 168, side: -1, label: 'תוכי' },
+  { id: 'pig',     x: 1065, y: 610, w: 140, h: 182, side: -1, label: 'חזיר' }
+];
+const animalsEl = document.getElementById('animals');
+for (const a of animals) {
+  const el = document.createElement('div'); el.className = 'animal'; el.style.width = a.w + 'px';
+  el.setAttribute('role', 'img'); el.setAttribute('aria-label', a.label);
+  const img = new Image(); img.src = 'img/' + a.id + '.png'; img.alt = ''; el.appendChild(img); animalsEl.appendChild(el);
+  a.el = el; a.eat = 0; a.yuck = 0; a.hop = 0; a.s = 1;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); audio(); lastTouch = performance.now();
+    if (a.eat <= 0 && a.yuck <= 0 && a.hop <= 0) { a.hop = .6; play(a.id, .9); }
+  });
+}
+const mouth = a => ({ x: a.x + a.side * a.w * .12, y: a.y - a.h * .08 });
+const FOODS = ['potato', 'sausage', 'marsh'];
+const foodPoint = it => it.d.id === 'potato' ? { x: it.x, y: it.y } : hot(it);
+const ready = it => it.d.id === 'potato' ? it.mode === 'baked' : it.v >= 1;
+function animalAt(p, reach) {
+  let best = null, bd = reach;
+  for (const a of animals) { const d = Math.hypot(p.x - a.x, p.y - a.y); if (d < bd) { bd = d; best = a; } }
+  return best;
+}
+function feed(a, it) {
+  const m = mouth(a);
+  it.mode = 'eaten'; it.tx = m.x; it.ty = m.y; it.ts = 0; it.t = 1.3; a.eat = 1.5;
+  play('eat', 1); play(a.id, .9, .95); celebrate(m.x, m.y - 40);
+}
+function yuck(a) {
+  const m = mouth(a); a.yuck = 1.1; play('yuck', 1); tone(300, 140, .3, .12);
+  for (let i = 0; i < 12; i++) add('yuck', m.x + R(-10, 10), m.y + R(-6, 6), a.side * R(1, 4), -R(1, 3.5), .03, R(7, 12));
+}
 
 /* ---------- dragging (several fingers can each hold one item) ---------- */
 const held = new Map();
@@ -178,24 +226,36 @@ addEventListener('gesturestart', e => e.preventDefault());
 function goHome(it) { it.tx = it.hx0; it.ty = it.hy0; it.ts = 1; it.trot = 0; }
 function drop(it) {
   const id = it.d.id;
+  if (FOODS.includes(id)) {                      // food given to an animal: eaten when cooked, refused when raw
+    const a = animalAt(foodPoint(it), 125);
+    if (a && a.eat <= 0 && a.yuck <= 0) {
+      if (ready(it)) { feed(a, it); return; }
+      yuck(a); goHome(it); return;
+    }
+  }
   if (id === 'potato') {
     if (it.mode !== 'baked' && overPit({ x: it.x, y: it.y }, 175, 140)) {
       it.mode = it.v >= 1 ? 'done' : 'cooking'; it.tx = FX - 78; it.ty = FY + 14; it.ts = .62;
       tone(300, 200, .12, .12); return;
     }
-    if (it.mode === 'baked') { celebrate(it.x, it.y); it.t = 3.2; }
     goHome(it); return;
   }
-  if (id === 'marsh' && it.v >= 1) {            // a golden marshmallow gets eaten, then a new one appears
-    it.mode = 'eaten'; it.ts = 0; it.t = .9; celebrate(hot(it).x, hot(it).y);
-    tone(520, 380, .09, .16); tone(520, 380, .09, .16, .13); tone(560, 400, .1, .16, .26); return;
+  if (id === 'log') {                            // a log on the fire makes it bigger for a while
+    if (overPit({ x: it.x, y: it.y }, 190, 180)) {
+      it.mode = 'eaten'; it.tx = FX; it.ty = FY - 30; it.ts = 0; it.t = 1.3;
+      fire.fuel = Math.min(3, fire.fuel + 1);
+      tone(170, 90, .2, .3); noise(.22, 'lowpass', 600, 200, .4);
+      if (fire.lit) { noise(.9, 'lowpass', 300, 2600, .45); for (let i = 0; i < 30; i++) add('spark', FX + R(-50, 50), FY - R(20, 90), R(-3.5, 3.5), -R(2, 8), .012, 4); }
+      return;
+    }
+    goHome(it); return;
   }
-  if (id === 'stick' && it.burning) { it.burning = false; puff(hot(it), 8); }
+  if (id === 'stick' && it.lvl > 0) { it.lvl = 0; it.smokeT = 1.2; puff(hot(it), 8); }
   goHome(it);
 }
 
 /* ---------- fire state ---------- */
-const fire = { lit: false, level: 0, smolder: 0 };
+const fire = { lit: false, level: 0, smolder: 0, fuel: 0, big: 0 };   // fuel: logs left on the fire, big: the eased size they give
 function ignite() {
   if (fire.lit) return;
   fire.lit = true; fire.smolder = 0;
@@ -204,7 +264,7 @@ function ignite() {
 }
 function douse() {
   if (fire.lit) {
-    fire.lit = false; fire.smolder = 4;
+    fire.lit = false; fire.smolder = 4; fire.fuel = 0;
     noise(1.5, 'highpass', 2500, 5200, .5);
     for (let i = 0; i < 46; i++) add('smoke', FX + R(-70, 70), FY - R(10, 90), R(-.8, .8), -R(1.2, 3.4), R(.006, .012), R(34, 64));
   } else noise(.5, 'highpass', 1800, 3000, .2);
@@ -225,16 +285,16 @@ function blob(r, g, b) {
   k.fillStyle = gr; k.fillRect(0, 0, 64, 64); return c;
 }
 const SPR = { hot: blob(255, 232, 140), mid: blob(255, 148, 44), low: blob(226, 62, 22), smoke: blob(170, 176, 196),
-  water: blob(120, 200, 255), steam: blob(255, 255, 255), star: blob(255, 226, 120) };
+  water: blob(120, 200, 255), steam: blob(255, 255, 255), star: blob(255, 226, 120), yuck: blob(150, 205, 70) };
 let P = [];
-function add(type, x, y, vx, vy, decay, r) { if (P.length < 900) P.push({ type, x, y, vx, vy, decay, r, l: 1 }); }
-function flameAt(p, big) { add('flame', p.x + R(-4, 4), p.y + R(-2, 4), R(-.3, .3), -R(1.2, 2.6), .05, big ? R(16, 24) : R(11, 17)); }
+function add(type, x, y, vx, vy, decay, r) { if (P.length >= 1100) return null; const p = { type, x, y, vx, vy, decay, r, l: 1 }; P.push(p); return p; }
+function flameAt(p, r0, r1) { add('flame', p.x + R(-4, 4), p.y + R(-2, 4), R(-.3, .3), -R(1.2, 2.6), .05, R(r0, r1)); }
 
 function stepParticles(k) {
   for (const p of P) {
     if (p.type === 'water') p.vy += .5 * k;
-    else if (p.type === 'star') p.vy += .12 * k;
-    else if (p.type === 'flame' && p.r > 26) p.x += (FX - p.x) * .022 * k;
+    else if (p.type === 'star' || p.type === 'yuck') p.vy += .12 * k;
+    else if (p.big) p.x += (FX - p.x) * .022 * k;
     p.x += p.vx * k; p.y += p.vy * k; p.l -= p.decay * k;
     if (p.type === 'water' && p.y > FY - 10) p.l = 0;
   }
@@ -248,14 +308,15 @@ function drawParticles() {
     if (p.type === 'smoke') { r = p.r * (1.7 - p.l); a = p.l * .38; s = SPR.smoke; }
     else if (p.type === 'steam') { r = p.r * (1.6 - p.l); a = p.l * .3; s = SPR.steam; }
     else if (p.type === 'water') { r = p.r; a = .95; s = SPR.water; }
+    else if (p.type === 'yuck') { r = p.r; a = Math.min(1, p.l * 2); s = SPR.yuck; }
     else continue;
     cx.globalAlpha = a; cx.drawImage(s, p.x - r, p.y - r, r * 2, r * 2);
   }
   cx.globalCompositeOperation = 'lighter';
-  if (fire.level > .02) { const r = 150 * fire.level; cx.globalAlpha = .3; cx.drawImage(SPR.mid, FX - r, FY - 25 - r * .55, r * 2, r * 1.1); }
+  if (fire.level > .02) { const r = 150 * fire.level * (1 + .2 * fire.big); cx.globalAlpha = .3; cx.drawImage(SPR.mid, FX - r, FY - 25 - r * .55, r * 2, r * 1.1); }
   for (const p of P) {
     let r, a, s;
-    if (p.type === 'flame') { r = p.r * (.35 + .65 * p.l); a = Math.min(1, p.l * 1.5) * (p.r > 26 ? .17 : .5); s = p.l > .74 ? SPR.hot : p.l > .4 ? SPR.mid : SPR.low; }
+    if (p.type === 'flame') { r = p.r * (.35 + .65 * p.l); a = Math.min(1, p.l * 1.5) * (p.big ? .17 : .5); s = p.l > .74 ? SPR.hot : p.l > .4 ? SPR.mid : SPR.low; }
     else if (p.type === 'spark') { r = p.r; a = p.l; s = SPR.hot; }
     else if (p.type === 'star') { r = p.r * (.4 + .6 * p.l); a = p.l; s = SPR.star; }
     else continue;
@@ -264,10 +325,25 @@ function drawParticles() {
   cx.globalAlpha = 1;
 }
 
-/* ---------- sound (made in code, starts on the first touch) ---------- */
-let AC = null, master = null, noiseBuf = null, crackle = null, muted = false, lastCrackle = -1;
+/* ---------- sound: effects made in code, animal voices from files; unlocked by the first touch ---------- */
+let AC = null, master = null, noiseBuf = null, crackle = null, muted = false, lastCrackle = -1, unlocked = false;
+const SND = {}, RAW = {};
+// iPad and iPhone mute web audio in silent mode unless the page says it is media playback
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let silent = null;
+if (apple) {                                     // a looping silent track keeps the playback audio route open
+  const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  let bin = ''; const u = new Uint8Array(b); for (let i = 0; i < u.length; i++) bin += String.fromCharCode(u[i]);
+  silent = new Audio('data:audio/wav;base64,' + btoa(bin)); silent.loop = true; silent.preload = 'auto'; silent.setAttribute('playsinline', '');
+}
+function decode(n) { const b = RAW[n]; if (!b || !AC) return; delete RAW[n]; try { AC.decodeAudioData(b, buf => { SND[n] = buf; }, () => {}); } catch (_) {} }
+for (const n of ['rooster', 'cow', 'pig', 'parrot', 'eat', 'yuck'])
+  fetch('snd/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => { RAW[n] = b; decode(n); }).catch(() => {});
 function audio() {
-  if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
+  if (AC) { if (AC.state !== 'running') AC.resume().catch(() => {}); return; }
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) { AC = null; return; }
   master = AC.createGain(); master.gain.value = muted ? 0 : .9; master.connect(AC.destination);
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
@@ -275,6 +351,20 @@ function audio() {
   const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
   const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
   crackle = AC.createGain(); crackle.gain.value = 0; s.connect(f); f.connect(crackle); crackle.connect(master); s.start();
+  for (const n in RAW) decode(n);
+}
+// runs inside every touch-end / click: the only moments iOS lets a page start sound
+function unlock() {
+  audio(); if (!AC) return;
+  if (AC.state !== 'running') AC.resume().catch(() => {});
+  if (unlocked) return;
+  try { const s = AC.createBufferSource(); s.buffer = AC.createBuffer(1, 1, 22050); s.connect(AC.destination); s.start(0); } catch (_) {}
+  if (silent) { const pr = silent.play(); if (pr && pr.then) pr.then(() => { unlocked = true; }).catch(() => {}); } else unlocked = true;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && AC && AC.state !== 'running') AC.resume().catch(() => {}); });
+function play(name, vol, delay) {
+  if (!AC || !SND[name]) return; const s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = SND[name]; g.gain.value = vol || 1; s.connect(g); g.connect(master); s.start(AC.currentTime + (delay || 0));
 }
 function noise(dur, type, f0, f1, vol) {
   if (!AC) return; const t = AC.currentTime, s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
@@ -297,19 +387,41 @@ muteBtn.addEventListener('click', () => {
 /* ---------- main loop ---------- */
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; const k = dt * 60;
-  const m = items.match, st = items.stick, po = items.potato, ma = items.marsh, bu = items.bucket;
+  const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; const k = dt * 60;
+  const m = items.match, st = items.stick, po = items.potato, ma = items.marsh, sa = items.sausage, bu = items.bucket;
 
   // match: its head burns while it is held; touching the logs lights the fire
-  if (m.drag) { const p = hot(m); if (Math.random() < .7 * k) flameAt(p, false); if (!fire.lit && inFlames(p)) ignite(); }
+  if (m.drag) { const p = hot(m); if (Math.random() < .7 * k) flameAt(p, 11, 17); if (!fire.lit && inFlames(p)) ignite(); }
 
-  // stick: hold the tip in the flames and it catches fire; a burning stick can light the fire again
+  // stick: the longer its tip stays in the flames the harder it burns (3 levels);
+  // waving it fast through the air knocks the flame down a level, and at zero it goes out in smoke
+  const tip = hot(st), sp = Math.hypot(tip.x - st.px, tip.y - st.py) / Math.max(dt, .001); st.px = tip.x; st.py = tip.y;
   if (st.drag) {
-    const p = hot(st);
-    if (!st.burning && fire.lit && inFlames(p)) { st.v += dt; if (st.v > .6) { st.burning = true; st.v = 0; noise(.3, 'lowpass', 400, 1800, .3); } }
-    else if (!st.burning) st.v = 0;
-    if (st.burning) { if (Math.random() < .9 * k) flameAt(p, true); if (Math.random() < .12 * k) add('spark', p.x, p.y, R(-1, 1), -R(1, 3), .03, 3); if (!fire.lit && inFlames(p)) ignite(); }
+    const inF = fire.lit && inFlames(tip);
+    if (inF && st.lvl < 3) {
+      st.v += dt;
+      if (st.v > (st.lvl ? 1.2 : .5)) { st.lvl++; st.v = 0; st.wave = 0; noise(.3, 'lowpass', 400, 1800, .2 + .1 * st.lvl); for (let i = 0; i < 5 * st.lvl; i++) add('spark', tip.x, tip.y, R(-2, 2), -R(1, 4), .03, 3); }
+    } else if (!inF) st.v = 0;
+    if (st.lvl > 0) {
+      if (!fire.lit && inFlames(tip)) ignite();
+      if (!inF) {
+        st.wave = sp > 650 ? st.wave + sp * dt : Math.max(0, st.wave - 350 * dt);
+        if (st.wave > 750) {
+          st.wave = 0; st.lvl--; puff(tip, 10); noise(.25, 'bandpass', 900, 300, .3);
+          if (!st.lvl) { st.smokeT = 2.4; puff(tip, 14); tone(420, 180, .25, .1); }
+        }
+      }
+    }
   }
+  if (st.lvl > 0) {
+    const L = st.lvl;
+    if (Math.random() < (.5 + .25 * L) * k) flameAt(tip, 6 + 5 * L, 10 + 7 * L);
+    if (L === 3 && Math.random() < .6 * k) flameAt({ x: tip.x, y: tip.y - 16 }, 13, 21);
+    if (L > 1 && Math.random() < .06 * L * k) add('spark', tip.x, tip.y, R(-1, 1), -R(1, 3), .03, 3);
+  }
+  if (st.smokeT > 0) { st.smokeT -= dt; if (Math.random() < .55 * k) add('smoke', tip.x + R(-4, 4), tip.y, R(-.3, .3), -R(1, 2.2), .014, R(12, 22)); }
+  st.charV = st.lvl ? Math.max(st.charV, st.lvl / 3) : (st.drag ? st.charV : Math.max(0, st.charV - dt * .1));
+  st.char.style.opacity = st.charV.toFixed(2);
 
   // potato: bakes in the embers, then waits to be taken out
   if (po.mode === 'cooking') {
@@ -320,21 +432,44 @@ function frame(now) {
     if (Math.random() < .18 * k) add('steam', po.x + R(-22, 22), po.y - 26, R(-.3, .3), -R(.8, 1.8), .014, R(16, 24));
   } else if (po.mode === 'baked' && !po.drag) {
     if (Math.random() < .12 * k) add('steam', po.x + R(-22, 22), po.y - 30, R(-.3, .3), -R(.8, 1.6), .016, R(16, 24));
-    po.t -= dt; if (po.t <= 0) { po.mode = 'home'; po.v = 0; puff({ x: po.x, y: po.y }, 10); tone(500, 300, .12, .1); }
   }
   po.alt.style.opacity = po.v < 1 ? (po.v * po.v).toFixed(3) : 1;
   po.img.style.opacity = po.v < .7 ? 1 : Math.max(0, 1 - (po.v - .7) / .3).toFixed(3);
 
-  // marshmallow: turns golden over the flames
-  if (ma.mode === 'eaten') { ma.t -= dt; if (ma.t <= 0) { ma.mode = 'home'; ma.v = 0; ma.x = ma.hx0; ma.y = ma.hy0 + 60; goHome(ma); tone(380, 620, .12, .1); } }
-  else if (ma.drag && fire.lit && ma.v < 1 && inFlames(hot(ma))) { ma.v = Math.min(1, ma.v + dt / 3); if (ma.v >= 1) celebrate(hot(ma).x, hot(ma).y); }
-  ma.alt.style.opacity = ma.v.toFixed(3); ma.img.style.opacity = ma.v >= 1 ? 0 : 1;
+  // marshmallow and sausage: held over the flames they turn golden, then they are ready to feed to an animal
+  for (const sk of [ma, sa]) {
+    if (sk.drag && fire.lit && sk.v < 1 && inFlames(hot(sk))) {
+      sk.v = Math.min(1, sk.v + dt / (sk === sa ? 4 : 3));
+      if (sk === sa && Math.random() < dt * 9) noise(.06, 'highpass', R(3000, 6000), 2500, R(.05, .16));
+      if (sk.v >= 1) celebrate(hot(sk).x, hot(sk).y);
+    }
+    sk.alt.style.opacity = sk.v.toFixed(3); sk.img.style.opacity = sk.v >= 1 ? 0 : 1;
+  }
+  // eaten food and a used log come back fresh on the shelf
+  for (const id of ['potato', 'sausage', 'marsh', 'log']) {
+    const it = items[id];
+    if (it.mode === 'eaten') { it.t -= dt; if (it.t <= 0) { it.mode = 'home'; it.v = 0; it.x = it.hx0; it.y = it.hy0 + 70; goHome(it); tone(380, 620, .12, .1); } }
+  }
+
+  // animals: lean in when food comes close, bounce when cooked food is on its way, chew or shake their head
+  const treat = FOODS.some(id => items[id].drag && ready(items[id]));
+  for (const a of animals) {
+    a.eat = Math.max(0, a.eat - dt); a.yuck = Math.max(0, a.yuck - dt); a.hop = Math.max(0, a.hop - dt);
+    const near = FOODS.some(id => { const f = items[id]; if (!f.drag) return false; const q = foodPoint(f); return Math.hypot(q.x - a.x, q.y - a.y) < 160; });
+    a.s += ((near ? 1.14 : 1) - a.s) * Math.min(1, dt * 10);
+    let dy = 0, rot = 0, sy = 1 + .015 * Math.sin(now / 600 + a.x + a.y);
+    if (a.eat > 0) { sy = 1 + .07 * Math.sin(now / 55); dy = -Math.abs(Math.sin(now / 140)) * 10; }
+    else if (a.yuck > 0) rot = Math.sin(now / 45) * 9;
+    else if (a.hop > 0) dy = -Math.sin((.6 - a.hop) / .6 * Math.PI) * 26;
+    else if (treat && !reduce) dy = -Math.abs(Math.sin(now / 170 + a.y)) * 8;
+    a.el.style.transform = 'translate(' + (a.x - a.w / 2) + 'px,' + (a.y - a.h / 2 + dy).toFixed(1) + 'px) rotate(' + rot.toFixed(1) + 'deg) scale(' + a.s.toFixed(3) + ',' + (a.s * sy).toFixed(3) + ')';
+  }
 
   // bucket: tips over the fire and puts it out
   bu.cool = Math.max(0, bu.cool - dt);
   if (bu.drag) {
     const dir = bu.x <= FX ? 1 : -1;
-    if (bu.cool <= 0 && Math.abs(bu.x - FX) < 190 && bu.y > 300 && bu.y < 640) { bu.cool = 1.7; bu.t = .75; setTimeout(douse, 330); if (st.burning) { st.burning = false; } }
+    if (bu.cool <= 0 && Math.abs(bu.x - FX) < 190 && bu.y > 300 && bu.y < 640) { bu.cool = 1.7; bu.t = .75; setTimeout(douse, 330); if (st.lvl) { st.lvl = 0; st.smokeT = 1.5; } }
     if (bu.t > 0) {
       bu.t -= dt; bu.trot = dir * 62;
       for (let i = 0; i < 3; i++) add('water', bu.x + dir * 46 + R(-8, 8), bu.y - 20 + R(-8, 8), dir * R(1.5, 4.5), R(-1, 2), .012, R(7, 11));
@@ -342,19 +477,26 @@ function frame(now) {
   } else bu.t = 0;
 
   // the fire itself
+  if (fire.lit) fire.fuel = Math.max(0, fire.fuel - dt / 11);      // each log lasts about 11 seconds
+  fire.big += (fire.fuel - fire.big) * Math.min(1, dt * 1.6);
+  const B = fire.big;
   fire.level += ((fire.lit ? 1 : 0) - fire.level) * Math.min(1, dt * (fire.lit ? 2.2 : 5));
   if (fire.level > .03) {
-    const n = fire.level * 5 * k;
-    for (let i = 0; i < n; i++) add('flame', FX + R(-50, 50) * fire.level, FY - R(10, 30), R(-.5, .5), -R(2.2, 5.2) * (.55 + .45 * fire.level), R(.013, .02), R(34, 58));
-    if (Math.random() < .22 * k * fire.level) add('spark', FX + R(-40, 40), FY - R(60, 140), R(-1.2, 1.2), -R(1.5, 4), .011, R(2.5, 4));
-    if (Math.random() < .05 * k) add('smoke', FX + R(-20, 20), FY - 230, R(-.4, .4), -R(.8, 1.4), .006, R(26, 40));
+    const n = fire.level * 5 * k * (1 + .22 * B);
+    for (let i = 0; i < n; i++) {
+      const f = add('flame', FX + R(-50, 50) * fire.level * (1 + .2 * B), FY - R(10, 30), R(-.5, .5), -R(2.2, 5.2) * (.55 + .45 * fire.level) * (1 + .3 * B), R(.013, .02), R(34, 58) * (1 + .14 * B));
+      if (f) f.big = 1;
+    }
+    if (Math.random() < .22 * k * fire.level * (1 + B)) add('spark', FX + R(-40, 40), FY - R(60, 140) * (1 + .3 * B), R(-1.2, 1.2), -R(1.5, 4), .011, R(2.5, 4));
+    if (Math.random() < .05 * k) add('smoke', FX + R(-20, 20), FY - 230 * (1 + .3 * B), R(-.4, .4), -R(.8, 1.4), .006, R(26, 40));
   }
   if (fire.smolder > 0) { fire.smolder -= dt; if (Math.random() < .25 * k) add('smoke', FX + R(-50, 50), FY - R(20, 50), R(-.5, .5), -R(.8, 2), .008, R(22, 40)); }
   const flick = reduce ? 1 : .86 + .14 * Math.sin(now / 83) * Math.sin(now / 31);
-  glow.style.opacity = (fire.level * flick).toFixed(3); ground.style.opacity = (fire.level * flick * .9).toFixed(3);
+  glow.style.transform = 'scale(' + (1 + .22 * B).toFixed(3) + ')'; glow.style.opacity = (fire.level * flick).toFixed(3); ground.style.opacity = (fire.level * flick * .9).toFixed(3);
 
   // sound of the fire
-  if (crackle && Math.abs(fire.level - lastCrackle) > .02) { lastCrackle = fire.level; crackle.gain.setTargetAtTime(fire.level * .16, AC.currentTime, .15); }
+  const loud = fire.level * (1 + .35 * B);
+  if (crackle && Math.abs(loud - lastCrackle) > .02) { lastCrackle = loud; crackle.gain.setTargetAtTime(loud * .16, AC.currentTime, .15); }
   if (fire.lit && Math.random() < dt * 6) noise(.05, 'bandpass', R(1600, 4200), 1400, R(.05, .3));
 
   // hint: while nothing burns and nobody touches the screen, the match wiggles
