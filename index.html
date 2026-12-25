@@ -119,15 +119,21 @@ function toBoard(e) {
 
 /* ---------- items ---------- */
 // hx/hy: the active point of each sprite (match head, stick tip, marshmallow), as a fraction of its box
+const HS = .78;                                  // items rest on the shelf a little smaller and grow when picked up
 const defs = [
-  { id: 'match',   w: 130, h: 134, hx: .90, hy: .10, home: 129,  label: 'גפרור' },
-  { id: 'stick',   w: 150, h: 151, hx: .93, hy: .07, home: 286,  label: 'מקל' },
-  { id: 'log',     w: 130, h: 91,  hx: .50, hy: .50, home: 443,  label: 'בול עץ' },
-  { id: 'potato',  w: 105, h: 132, hx: .50, hy: .50, home: 600,  label: 'תפוח אדמה', alt: 'baked',   altBox: [-18, 8, 140, 116] },
-  { id: 'sausage', w: 140, h: 152, hx: .75, hy: .33, home: 757,  label: 'נקניקייה על מקל', alt: 'grilled', altBox: [0, 0, 141, 152] },
-  { id: 'marsh',   w: 150, h: 155, hx: .72, hy: .26, home: 914,  label: 'מרשמלו',    alt: 'toasted', altBox: [7, -6, 140, 154] },
-  { id: 'bucket',  w: 110, h: 148, hx: .50, hy: .45, home: 1071, label: 'דלי מים' }
+  { id: 'match',   w: 130, h: 134, hx: .90, hy: .10, home: 105,  label: 'גפרור' },
+  { id: 'stick',   w: 150, h: 151, hx: .93, hy: .07, home: 215,  label: 'מקל' },
+  { id: 'log',     w: 130, h: 91,  hx: .50, hy: .50, home: 325,  label: 'בול עץ' },
+  { id: 'potato',  w: 105, h: 132, hx: .50, hy: .50, home: 435,  label: 'תפוח אדמה', alt: 'baked',   altBox: [-18, 8, 140, 116] },
+  { id: 'sausage', w: 140, h: 152, hx: .75, hy: .33, home: 545,  label: 'נקניקייה על מקל', alt: 'grilled', altBox: [0, 0, 141, 152] },
+  { id: 'marsh',   w: 150, h: 155, hx: .72, hy: .26, home: 655,  label: 'מרשמלו',    alt: 'toasted', altBox: [7, -6, 140, 154] },
+  { id: 'corn',    w: 140, h: 152, hx: .68, hy: .32, home: 765,  label: 'תירס על מקל', alt: 'corn2',  altBox: [-12, 0, 152, 161] },
+  { id: 'fish',    w: 140, h: 136, hx: .68, hy: .31, home: 875,  label: 'דג על מקל',   alt: 'fish2',  altBox: [-5, 0, 145, 148] },
+  { id: 'apple',   w: 140, h: 177, hx: .72, hy: .29, home: 985,  label: 'תפוח על מקל', alt: 'apple2', altBox: [-15, 0, 155, 187] },
+  { id: 'bucket',  w: 110, h: 148, hx: .50, hy: .45, home: 1095, label: 'דלי מים' }
 ];
+// food on a stick, and how many seconds over the flames each one needs
+const SKEWERS = { marsh: 3, sausage: 4, corn: 4, fish: 4.5, apple: 3.5 };
 const items = {};
 const itemsEl = document.getElementById('items');
 for (const d of defs) {
@@ -144,9 +150,9 @@ for (const d of defs) {
     inner.appendChild(alt);
   }
   el.appendChild(inner); itemsEl.appendChild(el);
-  const hy = 818 - d.h / 2;
-  const it = items[d.id] = { d, el, img, alt, hx0: d.home, hy0: hy, x: d.home, y: hy, s: 1, rot: 0,
-    tx: d.home, ty: hy, ts: 1, trot: 0, drag: false, mode: 'home', t: 0, v: 0, cool: 0,
+  const hy = 822 - d.h * HS / 2;
+  const it = items[d.id] = { d, el, img, alt, hx0: d.home, hy0: hy, x: d.home, y: hy, s: HS, rot: 0,
+    tx: d.home, ty: hy, ts: HS, trot: 0, drag: false, mode: 'home', t: 0, v: 0, cool: 0,
     lvl: 0, wave: 0, smokeT: 0, charV: 0, px: 0, py: 0 };
   if (d.id === 'stick') { it.char = document.createElement('div'); it.char.className = 'char'; inner.appendChild(it.char); }
   el.addEventListener('pointerdown', e => grab(e, it));
@@ -176,7 +182,7 @@ for (const a of animals) {
   });
 }
 const mouth = a => ({ x: a.x + a.side * a.w * .12, y: a.y - a.h * .08 });
-const FOODS = ['potato', 'sausage', 'marsh'];
+const FOODS = ['potato', ...Object.keys(SKEWERS)];
 const foodPoint = it => it.d.id === 'potato' ? { x: it.x, y: it.y } : hot(it);
 const ready = it => it.d.id === 'potato' ? it.mode === 'baked' : it.v >= 1;
 function animalAt(p, reach) {
@@ -223,11 +229,11 @@ addEventListener('pointerup', release); addEventListener('pointercancel', releas
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('gesturestart', e => e.preventDefault());
 
-function goHome(it) { it.tx = it.hx0; it.ty = it.hy0; it.ts = 1; it.trot = 0; }
+function goHome(it) { it.tx = it.hx0; it.ty = it.hy0; it.ts = HS; it.trot = 0; }
 function drop(it) {
   const id = it.d.id;
   if (FOODS.includes(id)) {                      // food given to an animal: eaten when cooked, refused when raw
-    const a = animalAt(foodPoint(it), 125);
+    const a = animalAt(foodPoint(it), 150);
     if (a && a.eat <= 0 && a.yuck <= 0) {
       if (ready(it)) { feed(a, it); return; }
       yuck(a); goHome(it); return;
@@ -388,7 +394,7 @@ muteBtn.addEventListener('click', () => {
 let last = performance.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; const k = dt * 60;
-  const m = items.match, st = items.stick, po = items.potato, ma = items.marsh, sa = items.sausage, bu = items.bucket;
+  const m = items.match, st = items.stick, po = items.potato, bu = items.bucket;
 
   // match: its head burns while it is held; touching the logs lights the fire
   if (m.drag) { const p = hot(m); if (Math.random() < .7 * k) flameAt(p, 11, 17); if (!fire.lit && inFlames(p)) ignite(); }
@@ -436,17 +442,18 @@ function frame(now) {
   po.alt.style.opacity = po.v < 1 ? (po.v * po.v).toFixed(3) : 1;
   po.img.style.opacity = po.v < .7 ? 1 : Math.max(0, 1 - (po.v - .7) / .3).toFixed(3);
 
-  // marshmallow and sausage: held over the flames they turn golden, then they are ready to feed to an animal
-  for (const sk of [ma, sa]) {
+  // food on a stick: held over the flames it cooks, then it is ready to feed to an animal
+  for (const id in SKEWERS) {
+    const sk = items[id];
     if (sk.drag && fire.lit && sk.v < 1 && inFlames(hot(sk))) {
-      sk.v = Math.min(1, sk.v + dt / (sk === sa ? 4 : 3));
-      if (sk === sa && Math.random() < dt * 9) noise(.06, 'highpass', R(3000, 6000), 2500, R(.05, .16));
+      sk.v = Math.min(1, sk.v + dt / SKEWERS[id]);
+      if ((id === 'sausage' || id === 'fish') && Math.random() < dt * 9) noise(.06, 'highpass', R(3000, 6000), 2500, R(.05, .16));
       if (sk.v >= 1) celebrate(hot(sk).x, hot(sk).y);
     }
     sk.alt.style.opacity = sk.v.toFixed(3); sk.img.style.opacity = sk.v >= 1 ? 0 : 1;
   }
   // eaten food and a used log come back fresh on the shelf
-  for (const id of ['potato', 'sausage', 'marsh', 'log']) {
+  for (const id of [...FOODS, 'log']) {
     const it = items[id];
     if (it.mode === 'eaten') { it.t -= dt; if (it.t <= 0) { it.mode = 'home'; it.v = 0; it.x = it.hx0; it.y = it.hy0 + 70; goHome(it); tone(380, 620, .12, .1); } }
   }
@@ -455,7 +462,7 @@ function frame(now) {
   const treat = FOODS.some(id => items[id].drag && ready(items[id]));
   for (const a of animals) {
     a.eat = Math.max(0, a.eat - dt); a.yuck = Math.max(0, a.yuck - dt); a.hop = Math.max(0, a.hop - dt);
-    const near = FOODS.some(id => { const f = items[id]; if (!f.drag) return false; const q = foodPoint(f); return Math.hypot(q.x - a.x, q.y - a.y) < 160; });
+    const near = FOODS.some(id => { const f = items[id]; if (!f.drag) return false; const q = foodPoint(f); return Math.hypot(q.x - a.x, q.y - a.y) < 185; });
     a.s += ((near ? 1.14 : 1) - a.s) * Math.min(1, dt * 10);
     let dy = 0, rot = 0, sy = 1 + .015 * Math.sin(now / 600 + a.x + a.y);
     if (a.eat > 0) { sy = 1 + .07 * Math.sin(now / 55); dy = -Math.abs(Math.sin(now / 140)) * 10; }
